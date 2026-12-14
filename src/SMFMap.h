@@ -98,6 +98,9 @@ public:
 	void SetHeightMap(std::string path);
 	void SetVegetationMap(std::string path);
 	void SetMiniMap(std::string path);
+	// An image for mip level 1, 2 or 3 of every tile (16, 8 and 4 px per tile),
+	// scaled to the main texture's size divided by 2, 4 or 8.
+	void SetMipTexture(int level, std::string path);
 	void Compile();
 	void SetHeightRange(float minh, float maxh);
 	void SetCompressionTol(float th);
@@ -110,6 +113,7 @@ public:
 
 private:
 	void DoCompress(int* indices, std::vector<uint64_t>& order);
+	void BuildTile(int x, int y, uint8_t* out);
 	TileStorage* m_tiles;
 	Image* metalmap;
 	// Image * featuremap;
@@ -118,6 +122,7 @@ private:
 	Image* texture;
 	Image* minimap;
 	Image* vegetationmap;
+	Image* mipTextures[3]; // Mip levels 1-3, each NULL unless given
 	// Decompile-only DevIL-free output buffers. The compile path uses the
 	// Image* members above; the decompile path uses these and leaves the
 	// Image* members null.

@@ -13,6 +13,7 @@ void help(char** argv)
 	std::cout << argv[0] << " --help" << std::endl;
 	std::cout << argv[0] << " -t [maintexture] -m [metalmap] -z [typemap] -h [heightmap] -maxh [white height value] -minh [black height value] -o [outputsuffix] -minimap [minimap_image]" << std::endl;
 	std::cout << " -ct [compression_type] -ccount [compare_tilecount] -th [compression_level] -features [featurefile]" << std::endl;
+	std::cout << " -mip1 [image] -mip2 [image] -mip3 [image] textures for mip levels 1-3 (16, 8 and 4 px per tile), each scaled to the main texture's size divided by 2, 4 or 8. A level without one is shrunk from the level above" << std::endl;
 	std::cout << " -noclamp disables heightmap clamping to max - min values , you should avoid using that , cause you lose precision, if you want less high landscape use maxh and minh" << std::endl;
 	std::cout << "Compression types:\n\t1: No compression \n\t2: Fast compression , compare tile with last -ccount tiles , take first which difference is below -th\n\t3: Insane Compression: compare each tile with whole map , it is very SLOW, not recomended\n\t4: High quality Fast compression: Slightly slower than 2 , it searchs for less different tile in last -ccount tiles" << std::endl;
 	std::cout << "Feature file: Each line is a feature instance and has the fields in the following order [tdfname] [xpos] [ypos] [zpos] [rotation yaxis] , please do not leave whitespaces at the end or it\n will give errors." << std::endl;
@@ -37,6 +38,7 @@ int main(int argc, char** argv)
 		std::string heightmap;
 		std::string vegmap;
 		std::string featurefile;
+		std::string mips[3];
 		bool smooth = false;
 		int tcount = 64;
 		float minh = 0.0f;
@@ -158,6 +160,15 @@ int main(int argc, char** argv)
 							goto error;
 						}
 
+					} else if (strcmp(&argv[i][1], "mip1") == 0 || strcmp(&argv[i][1], "mip2") == 0 || strcmp(&argv[i][1], "mip3") == 0) // Mip level texture
+					{
+						int level = argv[i][4] - '0';
+						if (i + 1 < argc) {
+							mips[level - 1] = argv[++i];
+						} else {
+							goto error;
+						}
+
 					} else if (strcmp(&argv[i][1], "smooth") == 0) // Smooth
 					{
 						smooth = true;
@@ -193,6 +204,10 @@ int main(int argc, char** argv)
 			m->SetMiniMap(minimap);
 		if (vegmap.length() > 0)
 			m->SetVegetationMap(vegmap);
+		for (int l = 1; l <= 3; l++) {
+			if (mips[l - 1].length() > 0)
+				m->SetMipTexture(l, mips[l - 1]);
+		}
 		m->SetCompareTileCount(tcount);
 		m->SetHeightRange(minh, maxh);
 		m->SetCompressionTol(th);
