@@ -71,3 +71,7 @@ jobs:
       - name: Mip level textures (-mip1/-mip2/-mip3)
         if: runner.os == 'Linux'
         run: tests/miptextures.sh build/mapcompile
+
+      - name: Mip level extraction (mapdecompile -mips)
+        if: runner.os == 'Linux'
+        run: tests/decompile_miptextures.sh build/mapcompile build/mapdecompile
