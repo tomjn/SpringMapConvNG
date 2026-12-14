@@ -16,7 +16,8 @@ void help(char** argv)
 {
 	std::cout << "Usage: " << std::endl;
 	std::cout << argv[0] << " --help" << std::endl;
-	std::cout << argv[0] << " -directory [directory where .smt files are] -mapfile [name of the smf file , NOT path ]" << std::endl;
+	std::cout << argv[0] << " -directory [directory where .smt files are] -mapfile [name of the smf file , NOT path ] [-mips]" << std::endl;
+	std::cout << "  -mips  also write mip levels 1-3 as mip1.png, mip2.png and mip3.png" << std::endl;
 }
 int main(int argc, char** argv)
 {
@@ -28,6 +29,7 @@ int main(int argc, char** argv)
 		std::string mapdirectory;
 		std::string mapfile;
 		bool valid1 = false, valid2 = false;
+		bool extractMips = false;
 		for (int i = 1; i < argc; i++) {
 			if (strlen(argv[i]) > 1) {
 				if (argv[i][0] == '-') {
@@ -48,6 +50,8 @@ int main(int argc, char** argv)
 						}
 						valid2 = true;
 
+					} else if (strcmp(&argv[i][1], "mips") == 0) {
+						extractMips = true;
 					} else if (strncmp(&argv[i][1], "h", 1) == 0) // Help
 					{
 						goto error;
@@ -74,7 +78,7 @@ int main(int argc, char** argv)
 			std::cerr << "Cannot change working directory to " << mapdirectory << std::endl;
 			return 1;
 		}
-		SMFMap* m = new SMFMap(mapfile);
+		SMFMap* m = new SMFMap(mapfile, extractMips);
 		m->SaveSourceFiles();
 		delete m;
 	}

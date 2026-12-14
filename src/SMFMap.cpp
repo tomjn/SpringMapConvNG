@@ -46,6 +46,8 @@ SMFMap::SMFMap(std::string name, std::string texturepath)
 	r_heightmap = NULL;
 	r_typemap = NULL;
 	r_texture = NULL;
+	for (int i = 0; i < 3; i++)
+		r_mips[i] = NULL;
 	r_minimap = NULL;
 	texture = new Image(texturepath.c_str());
 
@@ -65,7 +67,7 @@ SMFMap::SMFMap(std::string name, std::string texturepath)
 	m_smooth = false;
 	texpath = texturepath;
 }
-SMFMap::SMFMap(std::string smfname)
+SMFMap::SMFMap(std::string smfname, bool extractMips)
 {
 	std::vector<std::string> tile_files;
 	std::vector<std::vector<uint8_t>> tiles_rgba;
@@ -74,8 +76,10 @@ SMFMap::SMFMap(std::string smfname)
 	typemap = NULL;
 	minimap = NULL;
 	vegetationmap = NULL;
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < 3; i++) {
 		mipTextures[i] = NULL;
+		r_mips[i] = NULL;
+	}
 	texture = NULL;
 	r_metalmap = NULL;
 	r_heightmap = NULL;
@@ -103,6 +107,9 @@ SMFMap::SMFMap(std::string smfname)
 	m_comptype = COMPRESS_REASONABLE;
 	m_smooth = false;
 	r_texture = new Raster((mapx / 128) * 1024, (mapy / 128) * 1024, 4, 1);
+	const int levels = extractMips ? 4 : 1;
+	for (int l = 1; l < levels; l++)
+		r_mips[l - 1] = new Raster(r_texture->w >> l, r_texture->h >> l, 4, 1);
 	std::cout << "Loading metal map..." << std::endl;
 	// Orientation note: DevIL's ilSaveImage emitted PNGs with one implicit
 	// vertical flip (its images default to a lower-left origin). To reproduce
@@ -165,14 +172,21 @@ SMFMap::SMFMap(std::string smfname)
 		}
 		for (int i = 0; i < smthdr.numTiles; i++) {
 			checkedFread(dxt1data, 680, 1, smtfile);
-			tiles_rgba.emplace_back(32 * 32 * 4);
-			decodeBC1(dxt1data, 32, 32, tiles_rgba.back().data());
+			tiles_rgba.emplace_back(TILE_LEVELS_BYTES);
+			// The 680 bytes of a tile are its 32, 16, 8 and 4 px levels in turn
+			const uint8_t* src = dxt1data;
+			uint8_t* dst = tiles_rgba.back().data();
+			for (int l = 0; l < levels; l++) {
+				const int s = 32 >> l;
+				decodeBC1(src, s, s, dst);
+				src += s * s / 2;
+				dst += s * s * 4;
+			}
 		}
 		fclose(smtfile);
 	}
 	std::cout << "Tiles @ " << ftell(smffile) << std::endl;
 	checkedFread(tilematrix, mapx / 4 * mapy / 4 * 4, 1, smffile);
-	unsigned int* texdata = (unsigned int*)r_texture->ptr();
 	std::cout << "Blitting tiles..." << std::endl;
 	for (int y = 0; y < mapy / 4; y++) {
 		std::cout << "Row " << y << " of " << mapy / 4 << std::endl;
@@ -181,12 +195,14 @@ SMFMap::SMFMap(std::string smfname)
 				std::cerr << "Warning: tile " << tilematrix[y * (mapx / 4) + x] << " out of range" << std::endl;
 				continue;
 			}
-			unsigned int* data = (unsigned int*)tiles_rgba[tilematrix[y * (mapx / 4) + x]].data();
-			int r2 = 0;
-			for (int y2 = y * 32; y2 < y * 32 + 32; y2++) // FAST blitting
+			const uint8_t* data = tiles_rgba[tilematrix[y * (mapx / 4) + x]].data();
+			for (int l = 0; l < levels; l++) // FAST blitting
 			{
-				memcpy(&texdata[y2 * r_texture->w + x * 32], &data[r2 * 32], 32 * 4);
-				r2++;
+				Raster* out = l == 0 ? r_texture : r_mips[l - 1];
+				const int s = 32 >> l;
+				for (int row = 0; row < s; row++)
+					memcpy(out->ptr() + ((y * s + row) * out->w + x * s) * 4, data + row * s * 4, s * 4);
+				data += s * s * 4;
 			}
 		}
 	}
@@ -240,6 +256,11 @@ void SMFMap::SaveSourceFiles()
 	}
 	if (r_texture) {
 		r_texture->savePng("texture.png");
+	}
+	for (int i = 0; i < 3; i++) {
+		if (r_mips[i]) {
+			r_mips[i]->savePng("mip" + std::to_string(i + 1) + ".png");
+		}
 	}
 	if (r_minimap) {
 		r_minimap->savePng("minimap.png");
@@ -326,6 +347,8 @@ SMFMap::~SMFMap()
 	delete r_heightmap;
 	delete r_typemap;
 	delete r_texture;
+	for (int i = 0; i < 3; i++)
+		delete r_mips[i];
 	delete r_minimap;
 }
 void SMFMap::SetMiniMap(std::string path)
