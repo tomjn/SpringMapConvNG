@@ -40,6 +40,8 @@ SMFMap::SMFMap(std::string name, std::string texturepath)
 	typemap = NULL;
 	minimap = NULL;
 	vegetationmap = NULL;
+	for (int i = 0; i < 3; i++)
+		mipTextures[i] = NULL;
 	r_metalmap = NULL;
 	r_heightmap = NULL;
 	r_typemap = NULL;
@@ -72,6 +74,8 @@ SMFMap::SMFMap(std::string smfname)
 	typemap = NULL;
 	minimap = NULL;
 	vegetationmap = NULL;
+	for (int i = 0; i < 3; i++)
+		mipTextures[i] = NULL;
 	texture = NULL;
 	r_metalmap = NULL;
 	r_heightmap = NULL;
@@ -316,6 +320,8 @@ SMFMap::~SMFMap()
 		delete texture;
 	if (vegetationmap)
 		delete vegetationmap;
+	for (int i = 0; i < 3; i++)
+		delete mipTextures[i];
 	delete r_metalmap;
 	delete r_heightmap;
 	delete r_typemap;
@@ -342,6 +348,20 @@ void SMFMap::SetMiniMap(std::string path)
 	}
 	std::cout << "Failed " << path << std::endl;
 	texture = new Image(texpath.c_str());
+}
+
+void SMFMap::SetMipTexture(int level, std::string path)
+{
+	Image* img = new Image(path.c_str());
+	const int w = texture->w >> level;
+	const int h = texture->h >> level;
+	if (img->w != w || img->h != h) {
+		std::cout << "Scaling mip " << level << " texture from (" << img->w << "," << img->h << ") to (" << w << "," << h << ")" << std::endl;
+		img->Rescale(w, h);
+	}
+	delete mipTextures[level - 1];
+	mipTextures[level - 1] = img;
+	m_tiles->SetLevels(true);
 }
 
 /*void SMFMap::SetFeatureMap(std::string path)
@@ -549,6 +569,10 @@ void SMFMap::Compile()
 	FILE* tilefile = fopen((m_name + std::string(".smt")).c_str(), "wb");
 	delete texture; // Free texture; not used again in Compile() (the destructor handles the rest)
 	texture = NULL;
+	for (int i = 0; i < 3; i++) {
+		delete mipTextures[i];
+		mipTextures[i] = NULL;
+	}
 	m_tiles->WriteToFile(tilefile, order);
 
 	fclose(tilefile);
@@ -619,13 +643,35 @@ void SMFMap::Compile()
 	delete[] grass_data;
 }
 
-// Copy one 32x32 RGBA tile straight out of the texture buffer, vertically
+// Copy one s x s RGBA tile straight out of a texture buffer, vertically
 // flipped to match what the old DevIL GetRect()-plus-row-swap path produced.
-static inline void extractTileFlipped(const uint8_t* texdata, int texw, int x, int y, uint8_t* out)
+static inline void extractTileFlipped(const uint8_t* texdata, int texw, int x, int y, uint8_t* out, int s = 32)
 {
-	for (int r = 0; r < 32; r++) {
-		const uint8_t* src = texdata + (size_t)((y * 32 + 31 - r) * texw + x * 32) * 4;
-		memcpy(&out[r * 32 * 4], src, 32 * 4);
+	for (int r = 0; r < s; r++) {
+		const uint8_t* src = texdata + (size_t)((y * s + s - 1 - r) * texw + x * s) * 4;
+		memcpy(&out[r * s * 4], src, s * 4);
+	}
+}
+
+// The tile at (x, y): its 32x32 image, followed by mip levels 1-3 when any mip
+// texture was given. A level without a texture is downscaled from the level
+// above it.
+void SMFMap::BuildTile(int x, int y, uint8_t* out)
+{
+	extractTileFlipped(texture->datapointer, texture->w, x, y, out);
+	if (!mipTextures[0] && !mipTextures[1] && !mipTextures[2])
+		return;
+	uint8_t* above = out;
+	uint8_t* level = out + TILE_BYTES;
+	for (int l = 1; l <= 3; l++) {
+		const int s = 32 >> l;
+		const Image* img = mipTextures[l - 1];
+		if (img)
+			extractTileFlipped(img->datapointer, img->w, x, y, level, s);
+		else
+			downscaleHalfBox(above, s * 2, s * 2, level);
+		above = level;
+		level += s * s * 4;
 	}
 }
 
@@ -636,8 +682,7 @@ void SMFMap::DoCompress(int* indices, std::vector<uint64_t>& order)
 	const int tw = mapx / 4;
 	const int tht = mapy / 4;
 	const int ntiles = tw * tht;
-	const int texw = texture->w;
-	const uint8_t* texdata = texture->datapointer;
+	const bool levels = mipTextures[0] || mipTextures[1] || mipTextures[2];
 
 	// Phase 1 (parallel): extract every tile from the texture buffer and compute
 	// its checksum. tilechecksum is the dominant per-tile cost and each tile is
@@ -650,13 +695,13 @@ void SMFMap::DoCompress(int* indices, std::vector<uint64_t>& order)
 		size_t nthreads = ntiles > 0 ? std::min<size_t>(hw, (size_t)ntiles) : 0;
 		std::atomic<int> next(0);
 		auto worker = [&]() {
-			uint8_t tile[32 * 32 * 4];
+			uint8_t tile[TILE_LEVELS_BYTES];
 			for (;;) {
 				int i = next.fetch_add(1);
 				if (i >= ntiles)
 					break;
-				extractTileFlipped(texdata, texw, i % tw, i / tw, tile);
-				checksums[i] = TileStorage::Checksum(tile);
+				BuildTile(i % tw, i / tw, tile);
+				checksums[i] = TileStorage::Checksum(tile, levels);
 			}
 		};
 		std::vector<std::thread> pool;
@@ -669,13 +714,13 @@ void SMFMap::DoCompress(int* indices, std::vector<uint64_t>& order)
 	// Phase 2 (sequential): dedup in processing order, which keeps the result
 	// byte-identical to the original single-threaded behaviour.
 	std::unordered_map<uint64_t, uint32_t> existingtiles;
-	uint8_t tiledata[32 * 32 * 4];
+	uint8_t tiledata[TILE_LEVELS_BYTES];
 	for (int i = 0; i < ntiles; i++) {
 		if (i % 50 == 0)
 			printf("\rCompressing %8d/%8d      - %6d tiles                    ", i, ntiles, m_tiles->GetTileCount());
 		int x = i % tw;
 		int y = i / tw;
-		extractTileFlipped(texdata, texw, x, y, tiledata);
+		BuildTile(x, y, tiledata);
 		uint64_t uid = m_tiles->AddTileOrGetSimiliar(tiledata, checksums[i], m_th, m_comptype);
 		if (existingtiles.find(uid) == existingtiles.end()) {
 			indices[tw * y + x] = order.size();

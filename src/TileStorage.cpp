@@ -13,39 +13,55 @@
 #include <stdlib.h>
 #include <thread>
 
-inline uint64_t tilechecksum(uint8_t* data)
+inline uint64_t tilechecksum(uint8_t* data, int bytes)
 {
 	uint64_t r = 0;
-	for (int x = 0; x < 32 * 32 * 4; x++) {
+	for (int x = 0; x < bytes; x++) {
 		r += data[x] * 63018038201L * x * x;
 		r ^= 13091204281L;
 		r *= 13091204281L * x;
 		r *= 108086391056891903ULL * data[x];
 	}
 	Crc32 c;
-	c.AddData(data, 32 * 32 * 4);
+	c.AddData(data, bytes);
 	r *= c.GetCrc32();
 	return r;
 }
 
-inline float tilediff(uint8_t* t1, uint8_t* t2)
+inline float leveldiff(const uint8_t* t1, const uint8_t* t2, int bytes)
 {
 	// Integer reduction: branchless and auto-vectorizable. All addends are exact
 	// integers and the max sum (4096*255) is well below 2^24, so this is
 	// bit-identical to the original float accumulation regardless of SIMD ordering.
 	int total = 0;
-	for (int i = 0; i < 32 * 32 * 4; i++) {
+	for (int i = 0; i < bytes; i++) {
 		int d = int(t1[i]) - int(t2[i]);
 		d = d < 0 ? -d : d;
 		total += d < 30 ? d : 255; // A point that is VERY different must not be reused
 	}
-	return float(total) / (32.0f * 32.0f * 4.0f * 10.0f);
+	return float(total) / (float(bytes) * 10.0f);
+}
+
+// With levels, a tile is as different as its most different level, so tiles
+// that match up close but not from a distance are kept apart.
+inline float tilediff(uint8_t* t1, uint8_t* t2, bool levels)
+{
+	float diff = leveldiff(t1, t2, TILE_BYTES);
+	if (levels) {
+		int p = TILE_BYTES;
+		for (int s = 16; s >= 4; s >>= 1) {
+			diff = std::max(diff, leveldiff(t1 + p, t2 + p, s * s * 4));
+			p += s * s * 4;
+		}
+	}
+	return diff;
 }
 
 TileStorage::TileStorage()
 {
 	Reset();
 	m_dictcount = 64;
+	m_levels = false;
 }
 
 TileStorage::~TileStorage()
@@ -67,7 +83,7 @@ void TileStorage::Reset()
 
 uint64_t TileStorage::AddTile(uint8_t* data)
 {
-	return AddTile(data, tilechecksum(data));
+	return AddTile(data, Checksum(data, m_levels));
 }
 uint64_t TileStorage::AddTile(uint8_t* data, uint64_t checksum)
 {
@@ -75,8 +91,9 @@ uint64_t TileStorage::AddTile(uint8_t* data, uint64_t checksum)
 		std::cerr << "Duplicate tile detected, dropping!" << std::endl;
 		return checksum;
 	}
-	uint8_t* data_copy = new uint8_t[32 * 32 * 4];
-	memcpy(data_copy, data, 32 * 32 * 4);
+	const int bytes = m_levels ? TILE_LEVELS_BYTES : TILE_BYTES;
+	uint8_t* data_copy = new uint8_t[bytes];
+	memcpy(data_copy, data, bytes);
 	m_tiles.insert(std::pair<uint64_t, uint8_t*>(checksum, data_copy));
 	m_lasttiles.push_back(checksum);
 	if (m_lasttiles.size() > m_dictcount)
@@ -113,13 +130,17 @@ void TileStorage::CompressAll()
 		hw = 1;
 	size_t nthreads = std::min<size_t>(hw, todo.size());
 	std::atomic<size_t> next(0);
-	auto worker = [&todo, &results, &next]() {
+	const bool levels = m_levels;
+	auto worker = [&todo, &results, &next, levels]() {
 		for (;;) {
 			size_t i = next.fetch_add(1);
 			if (i >= todo.size())
 				break;
 			uint8_t* buf = new uint8_t[680];
-			encodeTile680(todo[i].src, buf);
+			if (levels)
+				encodeTileLevels680(todo[i].src, buf);
+			else
+				encodeTile680(todo[i].src, buf);
 			results[i] = buf;
 		}
 	};
@@ -135,6 +156,10 @@ void TileStorage::CompressAll()
 void TileStorage::SetDictSize(uint32_t s)
 {
 	m_dictcount = s;
+}
+void TileStorage::SetLevels(bool levels)
+{
+	m_levels = levels;
 }
 
 void TileStorage::WriteToFile(FILE* f, std::vector<uint64_t>& tile_order)
@@ -161,13 +186,13 @@ void TileStorage::WriteToFile(FILE* f, std::vector<uint64_t>& tile_order)
 	}
 	fflush(f);
 }
-uint64_t TileStorage::Checksum(const uint8_t* data)
+uint64_t TileStorage::Checksum(const uint8_t* data, bool levels)
 {
-	return tilechecksum((uint8_t*)data);
+	return tilechecksum((uint8_t*)data, levels ? TILE_LEVELS_BYTES : TILE_BYTES);
 }
 uint64_t TileStorage::AddTileOrGetSimiliar(uint8_t* data, float th, int compresslevel)
 {
-	return AddTileOrGetSimiliar(data, tilechecksum(data), th, compresslevel);
+	return AddTileOrGetSimiliar(data, Checksum(data, m_levels), th, compresslevel);
 }
 uint64_t TileStorage::AddTileOrGetSimiliar(uint8_t* data, uint64_t checksum, float th, int compresslevel)
 {
@@ -177,13 +202,13 @@ uint64_t TileStorage::AddTileOrGetSimiliar(uint8_t* data, uint64_t checksum, flo
 	}
 	if (compresslevel == COMPRESS_INSANE) {
 		for (std::unordered_map<uint64_t, uint8_t*>::iterator it = m_tiles.begin(); it != m_tiles.end(); it++) {
-			if (tilediff(data, (*it).second) < th) {
+			if (tilediff(data, (*it).second, m_levels) < th) {
 				return (*it).first;
 			}
 		}
 	} else if (compresslevel == COMPRESS_REASONABLE) {
 		for (std::list<uint64_t>::iterator it = m_lasttiles.begin(); it != m_lasttiles.end(); it++) {
-			if (tilediff(data, m_tiles.at(*it)) < th) {
+			if (tilediff(data, m_tiles.at(*it), m_levels) < th) {
 				return (*it);
 			}
 		}
@@ -196,7 +221,7 @@ uint64_t TileStorage::AddTileOrGetSimiliar(uint8_t* data, uint64_t checksum, flo
 		float mindiff = 9999999.0f;
 		uint64_t besttile = 0;
 		for (std::list<uint64_t>::iterator it = m_lasttiles.begin(); it != m_lasttiles.end(); it++) {
-			float diff = tilediff(data, m_tiles.at(*it));
+			float diff = tilediff(data, m_tiles.at(*it), m_levels);
 			if (diff < mindiff) {
 				besttile = (*it);
 				mindiff = diff;
