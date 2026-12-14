@@ -67,3 +67,7 @@ jobs:
       - name: Round-trip test (-noclamp height words)
         if: runner.os == 'Linux'
         run: tests/noclamp.sh build/mapcompile
+
+      - name: Mip level textures (-mip1/-mip2/-mip3)
+        if: runner.os == 'Linux'
+        run: tests/miptextures.sh build/mapcompile
