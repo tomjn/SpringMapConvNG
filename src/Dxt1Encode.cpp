@@ -68,3 +68,13 @@ void encodeTile680(const uint8_t* rgba32x32, uint8_t out[680])
 	compressDXT1(mip4, 4, 4, &out[p]);
 	p += 8; // 4x4 -> 1 block
 }
+
+void encodeTileLevels680(const uint8_t* levels, uint8_t out[680])
+{
+	int p = 0;
+	for (int s = 32; s >= 4; s >>= 1) {
+		compressDXT1(levels, s, s, &out[p]);
+		levels += s * s * 4;
+		p += (s / 4) * (s / 4) * 8;
+	}
+}

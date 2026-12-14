@@ -22,4 +22,9 @@ void downscaleHalfBox(const uint8_t* src, int w, int h, uint8_t* dst);
 // 8x8 (32 B) and 4x4 (8 B) levels.
 void encodeTile680(const uint8_t* rgba32x32, uint8_t out[680]);
 
+// Same 680-byte layout, but every level comes from the caller rather than being
+// downscaled: levels holds the 32x32, 16x16, 8x8 and 4x4 RGBA images back to
+// back (5440 bytes).
+void encodeTileLevels680(const uint8_t* levels, uint8_t out[680]);
+
 #endif // DXT1ENCODE_H
