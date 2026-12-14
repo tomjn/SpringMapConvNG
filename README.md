@@ -27,6 +27,14 @@ On Windows pass the vcpkg toolchain to the configure step:
 
 The `mapcompile` and `mapdecompile` binaries are written to `build/`.
 
+## Decompile
+
+    build/mapdecompile -directory path/to/maps -mapfile yourmap.smf
+
+This writes the source images, feature list and rebuild scripts into the directory that holds the `.smf` and `.smt` files.
+
+Add `-mips` to also write the mip levels stored in the tiles. `mip1.png`, `mip2.png` and `mip3.png` are the whole map at half, quarter and eighth size. They can be passed back to `mapcompile` with `-mip1`, `-mip2` and `-mip3`.
+
 ## Releases
 
 Pushing a tag of the form `1.1.1` (no leading `v`) builds binaries for Linux,

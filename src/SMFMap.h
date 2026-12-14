@@ -90,7 +90,8 @@ class SMFMap
 
 public:
 	SMFMap(std::string name, std::string texturepath);
-	SMFMap(std::string smfname); // Decompile
+	// Decompile. With extractMips, SaveSourceFiles also writes mip levels 1-3.
+	SMFMap(std::string smfname, bool extractMips = false);
 	virtual ~SMFMap();
 	void SetMetalMap(std::string path);
 	void SetTypeMap(std::string path);
@@ -130,6 +131,7 @@ private:
 	Raster* r_heightmap;
 	Raster* r_typemap;
 	Raster* r_texture;
+	Raster* r_mips[3]; // Mip levels 1-3, each NULL unless extracted
 	Raster* r_minimap;
 	int mapx, mapy;
 	std::string m_name;
