@@ -75,3 +75,7 @@ jobs:
       - name: Mip level extraction (mapdecompile -mips)
         if: runner.os == 'Linux'
         run: tests/decompile_miptextures.sh build/mapcompile build/mapdecompile
+
+      - name: Minimap at the end of the .smf (mapdecompile)
+        if: runner.os == 'Linux'
+        run: tests/decompile_minimap_at_end.sh build/mapcompile build/mapdecompile
