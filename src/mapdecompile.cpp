@@ -1,6 +1,7 @@
 /* This file is part of SpringMapConvNG (GPL v2 or later), see the LICENSE file */
 
 #include "SMFMap.h"
+#include <exception>
 #include <iostream>
 #include <string.h>
 
@@ -78,8 +79,25 @@ int main(int argc, char** argv)
 			std::cerr << "Cannot change working directory to " << mapdirectory << std::endl;
 			return 1;
 		}
-		SMFMap* m = new SMFMap(mapfile, extractMips);
-		m->SaveSourceFiles();
-		delete m;
+		try {
+			SMFMap* m = new SMFMap(mapfile, extractMips);
+			m->SaveSourceFiles();
+			delete m;
+		} catch (CannotLoadSmfFileException&) {
+			std::cerr << "Error: cannot open " << mapfile << std::endl;
+			return 1;
+		} catch (InvalidSmfFileException&) {
+			std::cerr << "Error: " << mapfile << " is not a valid .smf file, or it is truncated" << std::endl;
+			return 1;
+		} catch (CannotOpenSmtFileException&) {
+			std::cerr << "Error: cannot open a .smt tile file that " << mapfile << " lists" << std::endl;
+			return 1;
+		} catch (InvalidSmtFileException&) {
+			std::cerr << "Error: a .smt tile file that " << mapfile << " lists is not valid" << std::endl;
+			return 1;
+		} catch (std::exception& e) {
+			std::cerr << "Error: " << e.what() << std::endl;
+			return 1;
+		}
 	}
 }

@@ -135,7 +135,9 @@ SMFMap::SMFMap(std::string smfname, bool extractMips)
 	r_minimap = new Raster(1024, 1024, 4, 1);
 	uint8_t* dxt1data = new uint8_t[699064];
 	fseek(smffile, hdr.minimapPtr, SEEK_SET);
-	checkedFread(dxt1data, 699064, 1, smffile);
+	// 699048 bytes is the minimap with mip levels down to 4x4, which is all
+	// Spring reads. A map can end right after it.
+	checkedFread(dxt1data, 699048, 1, smffile);
 	decodeBC1(dxt1data, 1024, 1024, r_minimap->ptr());
 	std::cout << "Extracting main texture..." << std::endl;
 	int* tilematrix = new int[mapx / 4 * mapy / 4];
