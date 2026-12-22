@@ -28,6 +28,34 @@ inline uint64_t tilechecksum(uint8_t* data, int bytes)
 	return r;
 }
 
+// 64-bit FNV-1a
+static uint64_t fnv1a(const uint8_t* data, int bytes)
+{
+	uint64_t h = 14695981039346656037ULL;
+	for (int i = 0; i < bytes; i++) {
+		h ^= data[i];
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static bool hasClearPixel(const uint8_t* data, int bytes)
+{
+	for (int i = 3; i < bytes; i += 4) {
+		if (data[i] == 0)
+			return true;
+	}
+	return false;
+}
+
+static bool sameAlpha(const uint8_t* t1, const uint8_t* t2, int bytes)
+{
+	int diff = 0;
+	for (int i = 3; i < bytes; i += 4)
+		diff |= t1[i] ^ t2[i];
+	return diff == 0;
+}
+
 inline float leveldiff(const uint8_t* t1, const uint8_t* t2, int bytes)
 {
 	// Integer reduction: branchless and auto-vectorizable. All addends are exact
@@ -43,7 +71,8 @@ inline float leveldiff(const uint8_t* t1, const uint8_t* t2, int bytes)
 }
 
 // With levels, a tile is as different as its most different level, so tiles
-// that match up close but not from a distance are kept apart.
+// that match up close but not from a distance are kept apart. Tiles with
+// different holes are never alike.
 inline float tilediff(uint8_t* t1, uint8_t* t2, bool levels)
 {
 	float diff = leveldiff(t1, t2, TILE_BYTES);
@@ -54,6 +83,8 @@ inline float tilediff(uint8_t* t1, uint8_t* t2, bool levels)
 			p += s * s * 4;
 		}
 	}
+	if (!sameAlpha(t1, t2, levels ? TILE_LEVELS_BYTES : TILE_BYTES))
+		return INFINITY;
 	return diff;
 }
 
@@ -188,7 +219,13 @@ void TileStorage::WriteToFile(FILE* f, std::vector<uint64_t>& tile_order)
 }
 uint64_t TileStorage::Checksum(const uint8_t* data, bool levels)
 {
-	return tilechecksum((uint8_t*)data, levels ? TILE_LEVELS_BYTES : TILE_BYTES);
+	const int bytes = levels ? TILE_LEVELS_BYTES : TILE_BYTES;
+	// tilechecksum multiplies by every byte, so it is 0 for any tile whose last
+	// pixel is clear. Solid tiles keep it because -ct 3 searches tiles in
+	// checksum order, so another hash would change which ones it merges.
+	if (hasClearPixel(data, bytes))
+		return fnv1a(data, bytes);
+	return tilechecksum((uint8_t*)data, bytes);
 }
 uint64_t TileStorage::AddTileOrGetSimiliar(uint8_t* data, float th, int compresslevel)
 {
