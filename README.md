@@ -27,6 +27,14 @@ On Windows pass the vcpkg toolchain to the configure step:
 
 The `mapcompile` and `mapdecompile` binaries are written to `build/`.
 
+## Holes in the ground
+
+Clear pixels in the main texture (`-t`) stay clear in the compiled map. With `voidGround` set in the map's `mapinfo.lua`, the engine cuts the ground away there.
+
+A pixel is either clear or solid. Alpha under 128 is clear. If the whole texture is under 128, `mapcompile` ignores its alpha and makes it solid.
+
+Textures given with `-mip1`, `-mip2` and `-mip3` need the same holes, or the holes fill in when seen from a distance.
+
 ## Decompile
 
     build/mapdecompile -directory path/to/maps -mapfile yourmap.smf

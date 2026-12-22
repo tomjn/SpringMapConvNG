@@ -545,6 +545,8 @@ void SMFMap::Compile()
 		// Box-downscale the 1024x1024 minimap through 9 DXT1 mip levels
 		// (1024..4), the same layout the old DevIL path produced.
 		std::vector<uint8_t> level(minimap->datapointer, minimap->datapointer + (size_t)1024 * 1024 * 4);
+		for (size_t i = 3; i < level.size(); i += 4)
+			level[i] = 255; // the minimap has no holes
 		for (int i = 0; i < 9; i++) {
 			compressDXT1(level.data(), s, s, &minimap_data[p]);
 			p += s / 4 * s / 4 * 8;
@@ -708,6 +710,12 @@ void SMFMap::DoCompress(int* indices, std::vector<uint64_t>& order)
 	const int tht = mapy / 4;
 	const int ntiles = tw * tht;
 	const bool levels = mipTextures[0] || mipTextures[1] || mipTextures[2];
+
+	roundAlpha(texture->datapointer, (size_t)texture->w * texture->h);
+	for (int i = 0; i < 3; i++) {
+		if (mipTextures[i])
+			roundAlpha(mipTextures[i]->datapointer, (size_t)mipTextures[i]->w * mipTextures[i]->h);
+	}
 
 	// Phase 1 (parallel): extract every tile from the texture buffer and compute
 	// its checksum. tilechecksum is the dominant per-tile cost and each tile is
