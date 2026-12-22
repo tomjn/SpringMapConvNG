@@ -10,11 +10,18 @@
 // threads at once.
 
 // Compress an 8-bit RGBA image to DXT1. w and h must be multiples of 4. dst
-// receives (w/4)*(h/4)*8 bytes, row-major 4x4 blocks.
+// receives (w/4)*(h/4)*8 bytes, row-major 4x4 blocks. DXT1 pixels are either
+// clear or solid: alpha under 128 becomes clear.
 void compressDXT1(const uint8_t* rgba, int w, int h, uint8_t* dst);
 
-// Box-downscale an 8-bit RGBA image by 2x (averaging each 2x2 group). w and h
-// must be even. dst receives (w/2)*(h/2)*4 bytes.
+// Round every pixel's alpha to clear (under 128) or solid. Clear pixels become
+// black, so they compare equal whatever colour was hidden under them. An image
+// with no solid pixel has an unused alpha channel, so it becomes solid.
+void roundAlpha(uint8_t* rgba, size_t pixels);
+
+// Box-downscale an 8-bit RGBA image by 2x (averaging the solid pixels of each
+// 2x2 group). Every pixel comes out clear or solid. w and h must be even. dst
+// receives (w/2)*(h/2)*4 bytes.
 void downscaleHalfBox(const uint8_t* src, int w, int h, uint8_t* dst);
 
 // Encode one 32x32 RGBA tile to the 680-byte mipmapped DXT1 layout the SMT
