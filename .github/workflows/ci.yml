@@ -80,6 +80,10 @@ jobs:
         if: runner.os != 'Windows'
         run: tests/texture_alpha.sh build/mapcompile
 
+      - name: Pictures without an alpha channel
+        if: runner.os != 'Windows'
+        run: tests/rgb_texture.sh build/mapcompile
+
       - name: Minimap at the end of the .smf (mapdecompile)
         if: runner.os == 'Linux'
         run: tests/decompile_minimap_at_end.sh build/mapcompile build/mapdecompile
