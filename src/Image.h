@@ -42,6 +42,9 @@ public:
 	void GetRect(int x, int y, int w, int h, ILenum format, void* dest);
 	void GetRect(int x, int y, int w, int h, ILenum format, ILenum type, void* dest);
 	~Image();
+
+private:
+	void ExpandRGB(bool bgr, ILenum type);
 };
 
 #endif // IMAGE_H
