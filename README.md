@@ -50,3 +50,5 @@ To compile the same ground again without any loss, pass all three back and use `
 Pushing a tag of the form `1.1.1` (no leading `v`) builds binaries for Linux,
 macOS and Windows and publishes them as a GitHub release. See
 `.github/workflows/release.yml`.
+
+The macOS binaries need macOS 15 or newer on Apple silicon. The release stops if a file in the archive needs more.

@@ -11,6 +11,11 @@ defaults:
   run:
     shell: bash
 
+# The oldest macOS the binaries run on. The Homebrew libraries bundled with them need
+# the macOS of the runner image, so this can't be lower than that.
+env:
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+
 permissions:
   contents: write
 
@@ -24,7 +29,7 @@ jobs:
         include:
           - os: ubuntu-latest
             name: linux-x86_64
-          - os: macos-latest
+          - os: macos-15
             name: macos-arm64
           - os: windows-latest
             name: windows-x86_64
@@ -66,29 +71,7 @@ jobs:
 
       - name: Bundle DevIL dylibs (macOS)
         if: runner.os == 'macOS'
-        run: |
-          # Copy DevIL and its non-system transitive deps next to the binaries
-          # and rewrite their install names to @executable_path/libs, so the
-          # artifact runs without Homebrew installed on the user's machine.
-          dylibbundler -od -b \
-            -x dist/bin/mapcompile \
-            -x dist/bin/mapdecompile \
-            -d dist/bin/libs \
-            -p @executable_path/libs/
-
-      - name: Verify no Homebrew links remain (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          # Fail loudly if any binary or bundled dylib still references a
-          # Homebrew/local prefix, which would break on a clean machine.
-          status=0
-          for f in dist/bin/mapcompile dist/bin/mapdecompile dist/bin/libs/*.dylib; do
-            if otool -L "$f" | grep -E '/opt/homebrew|/usr/local'; then
-              echo "ERROR: $f still links a non-system prefix" >&2
-              status=1
-            fi
-          done
-          exit $status
+        run: .github/scripts/bundle-macos.sh dist/bin "$MACOSX_DEPLOYMENT_TARGET"
 
       - name: Package
         run: |
