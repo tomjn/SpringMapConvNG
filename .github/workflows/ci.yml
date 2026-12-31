@@ -44,9 +44,34 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libdevil-dev
 
-      - name: Install DevIL (macOS)
+      # Homebrew has no DevIL for Intel, and takes over 20 minutes to make one. The tests
+      # only read PNG and TGA, so leave out the parts of DevIL that need more libraries.
+      - name: Cache DevIL (macOS)
         if: runner.os == 'macOS'
-        run: brew install devil
+        id: devil
+        uses: actions/cache@v6
+        with:
+          path: ~/devil
+          key: devil-1.8.0-libpng-1.6.59-${{ matrix.os }}
+
+      - name: Build DevIL (macOS)
+        if: runner.os == 'macOS' && steps.devil.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          git clone --depth 1 --branch v1.6.59 https://github.com/pnggroup/libpng.git
+          cmake -S libpng -B build-png -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/devil" \
+            -DPNG_SHARED=OFF -DPNG_FRAMEWORK=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF
+          cmake --build build-png -j4 --target install
+          git clone --depth 1 --branch v1.8.0 https://github.com/DentonW/DevIL.git
+          without=()
+          for part in TIFF JPEG Jasper libSquish NVTT OpenEXR LCMS2 MNG; do
+            without+=("-DCMAKE_DISABLE_FIND_PACKAGE_$part=ON")
+          done
+          cmake -S DevIL/DevIL -B build-devil -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/devil" \
+            -DCMAKE_PREFIX_PATH="$HOME/devil" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "${without[@]}"
+          cmake --build build-devil -j4 --target ILU
+          cmake --install build-devil/src-IL
+          cmake --install build-devil/src-ILU
 
       - name: Install DevIL (Windows)
         if: runner.os == 'Windows'
@@ -58,7 +83,7 @@ jobs:
             cmake -S . -B build \
               -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           else
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/devil"
           fi
 
       - name: Build
