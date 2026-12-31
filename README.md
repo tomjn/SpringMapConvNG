@@ -43,6 +43,8 @@ This writes the source images, feature list and rebuild scripts into the directo
 
 Add `-mips` to also write the mip levels stored in the tiles. `mip1.png`, `mip2.png` and `mip3.png` are the whole map at half, quarter and eighth size. They can be passed back to `mapcompile` with `-mip1`, `-mip2` and `-mip3`.
 
+To compile the same ground again without any loss, pass all three back and use `-th 0`, which stops `mapcompile` from reusing one tile for others that look like it.
+
 ## Releases
 
 Pushing a tag of the form `1.1.1` (no leading `v`) builds binaries for Linux,
