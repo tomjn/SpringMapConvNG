@@ -32,7 +32,13 @@ set(MAPCONV_FILES
 # require enabling explicitly for that translation unit. The flags are
 # unnecessary on ARM (fpng falls back to scalar there) and on MSVC (which
 # exposes the intrinsics without a flag), so restrict them to x86 GCC/Clang.
-if (NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i[3-6]86|x86")
+# A Mac can build for the other processor, which CMAKE_OSX_ARCHITECTURES says.
+if (CMAKE_OSX_ARCHITECTURES)
+	set(TARGET_PROCESSOR ${CMAKE_OSX_ARCHITECTURES})
+else ()
+	set(TARGET_PROCESSOR ${CMAKE_SYSTEM_PROCESSOR})
+endif ()
+if (NOT MSVC AND TARGET_PROCESSOR MATCHES "x86_64|AMD64|i[3-6]86|x86")
 	set_source_files_properties(src/third_party/fpng.cpp
 		PROPERTIES COMPILE_OPTIONS "-msse4.1;-mpclmul")
 endif ()
